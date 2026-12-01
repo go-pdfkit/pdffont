@@ -83,6 +83,26 @@ func TestAFontProgramIsDecodedUnderTheDocumentBudget(t *testing.T) {
 	}
 }
 
+// A map the filters could not hand over whole is not read from what they did
+// hand over: an image filter's raw bytes and a flate stream cut short both
+// carry a valid-looking map, and neither may answer for the font.
+func TestAToUnicodeMapThatDidNotDecodeWholeSaysNothing(t *testing.T) {
+	cmap := []byte("beginbfchar <41> <03B1> endbfchar")
+	cut := deflated(append(cmap, bytes.Repeat([]byte("% pad\n"), 4096)...))
+	cut = cut[:len(cut)/2]
+	for name, st := range map[string]*reader.Stream{
+		"image filter": {Dict: reader.Dict{"Filter": reader.Name("DCTDecode")}, Raw: cmap},
+		"cut flate":    {Dict: reader.Dict{"Filter": reader.Name("FlateDecode")}, Raw: cut},
+	} {
+		f := fontDoc(t, func(w *reader.Writer) reader.Dict {
+			return reader.Dict{"Subtype": reader.Name("Type1"), "ToUnicode": w.Add(st)}
+		})
+		if s, ok := f.Text('A'); !ok || s != "A" {
+			t.Errorf("%s: the map answered for the font: %q (%v)", name, s, ok)
+		}
+	}
+}
+
 // A map is cut into at most maxCMapTokens tokens, whatever its size.
 func TestACMapIsCutIntoABoundedNumberOfTokens(t *testing.T) {
 	toks := cmapTokens(bytes.Repeat([]byte("<>"), maxCMapBytes/2))
