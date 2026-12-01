@@ -16,12 +16,28 @@ func (f *Font) readToUnicode() map[int]string {
 	if !ok {
 		return nil
 	}
-	data, img, err := f.doc.DecodeStream(stream)
-	if err != nil || img != "" {
+	// Decoded under the DOCUMENT's budget (its limit and its charge hook) and
+	// under this map's own, far smaller ceiling: a CMap that inflates past
+	// maxCMapBytes is refused while it inflates, never tokenised.
+	dec := f.doc.DecodeStreamRecoveringLimit(stream, maxCMapBytes)
+	if dec.Recovered || dec.Image != "" {
 		return nil
 	}
-	return ReadToUnicode(data)
+	return ReadToUnicode(dec.Data)
 }
+
+// maxCMapBytes is the largest decoded /ToUnicode map read, 4 MiB.
+//
+// The 5 338 maps measured for [maxToUnicodeEntries] have a largest of 65 536
+// codes, about 1.3 MiB; 4 MiB is three times that. The decode used to be bound
+// only by the document's budget (64 MiB by default), and the tokenizer builds
+// one 48-byte token per two bytes of input, so a 64 MiB map held 1.5 GiB of
+// tokens before the entry cap was ever consulted.
+const maxCMapBytes = 4 << 20
+
+// maxCMapTokens is how many tokens one map is cut into: three per entry at the
+// entry cap, with room for the block keywords. Past it the rest is ignored.
+const maxCMapTokens = 4 * maxToUnicodeEntries
 
 // ReadToUnicode decodes a ToUnicode CMap: a little PostScript program whose
 // only meaningful parts are the bfchar and bfrange blocks saying which
@@ -73,7 +89,7 @@ type cmapToken struct {
 // string, a bracket, and a word — and everything else can be a word.
 func cmapTokens(b []byte) []cmapToken {
 	var out []cmapToken
-	for i := 0; i < len(b); {
+	for i := 0; i < len(b) && len(out) < maxCMapTokens; {
 		c := b[i]
 		switch {
 		case c == '%':
