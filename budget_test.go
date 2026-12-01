@@ -110,3 +110,20 @@ func TestACMapIsCutIntoABoundedNumberOfTokens(t *testing.T) {
 		t.Fatalf("%d tokens, want exactly the cap %d", len(toks), maxCMapTokens)
 	}
 }
+
+// HeldBytes counts what a read font keeps: each ToUnicode entry at 64 bytes and
+// its text, and the whole CIDToGIDMap.
+func TestAFontSaysWhatItHolds(t *testing.T) {
+	f := fontDoc(t, func(w *reader.Writer) reader.Dict {
+		return reader.Dict{"Subtype": reader.Name("Type1"),
+			"ToUnicode": w.Add(&reader.Stream{Dict: reader.Dict{},
+				Raw: []byte("beginbfchar <41> <0061> <42> <0062> endbfchar")})}
+	})
+	if got := f.HeldBytes(); got != 2*(64+1) {
+		t.Errorf("HeldBytes() = %d, want %d", got, 2*(64+1))
+	}
+	f.cidToGID = make([]byte, 1000)
+	if got := f.HeldBytes(); got != 1000+2*(64+1) {
+		t.Errorf("with a CIDToGIDMap: %d", got)
+	}
+}

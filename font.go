@@ -78,6 +78,19 @@ func Read(d *reader.Document, dict reader.Dict) *Font {
 	return f
 }
 
+// HeldBytes is what this font keeps once read, beyond its dictionaries: the
+// /ToUnicode map (counted 64 bytes an entry plus its text, which is what a Go
+// map of strings costs) and the CIDToGIDMap. A renderer that holds many fonts at
+// once charges it to its account; the decodes that made them are charged as
+// they happen, through the document's budget, and are not counted twice here.
+func (f *Font) HeldBytes() int64 {
+	n := int64(len(f.cidToGID))
+	for _, s := range f.toUni {
+		n += 64 + int64(len(s))
+	}
+	return n
+}
+
 // Kind says how this font's codes are read.
 func (f *Font) Kind() Kind { return f.kind }
 
