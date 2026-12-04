@@ -157,6 +157,7 @@ func (f *Font) readComposite() {
 		f.defaultW = v / 1000
 	}
 	f.readCIDWidths(kid)
+	f.chargeWidths()
 	f.descriptor, _ = f.doc.GetDict(kid, "FontDescriptor")
 	f.symbolic = symbolicFlag(f.doc, f.descriptor)
 	if stream, ok := reader.ToStream(resolve(f.doc, kid.Get("CIDToGIDMap"))); ok {
@@ -181,8 +182,12 @@ func (f *Font) readCIDWidths(kid reader.Dict) {
 		next := resolve(f.doc, arr[i+1])
 		if list, ok := reader.ToArray(next); ok {
 			for k, e := range list {
+				id := first + int64(k)
+				if id < 0 || id > maxCID {
+					continue
+				}
 				if v, ok := reader.ToFloat(resolve(f.doc, e)); ok {
-					f.widths[int(first)+k] = v / 1000
+					f.widths[int(id)] = v / 1000
 				}
 			}
 			i += 2
@@ -196,10 +201,19 @@ func (f *Font) readCIDWidths(kid reader.Dict) {
 		if !ok {
 			return
 		}
-		if last >= first && last-first < 1<<20 {
-			for c := first; c <= last; c++ {
-				f.widths[int(c)] = w / 1000
-			}
+		// A run is kept as a range: `0 1048575 500` is three numbers in the file
+		// and must stay three numbers here. The number of runs is the file's, so
+		// it is capped, and what is kept is charged to the document's budget.
+		// Codes of a composite font are two bytes (Codes), so an identifier past
+		// 65535 can never be asked for: the run is cut to what can be.
+		if first < 0 {
+			first = 0
+		}
+		if last > maxCID {
+			last = maxCID
+		}
+		if last >= first && len(f.runs) < maxWidthRuns {
+			f.runs = append(f.runs, widthRun{int(first), int(last), w / 1000})
 		}
 		i += 3
 	}
