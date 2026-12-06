@@ -92,7 +92,8 @@ func TestCIDWidthRunsAreCappedAndTheLastWins(t *testing.T) {
 func TestCIDWidthsAreChargedAndRefusedWithTheDocumentBudget(t *testing.T) {
 	var charged int64
 	f := widthsFont(t, run(0, 100, 500), &reader.DecodeBudget{Limit: 1 << 20, Charge: func(n int64) error { charged += n; return nil }})
-	if charged != widthRunBytes || len(f.runs) != 1 {
+	// The reader's own parse charge rides on the same hook: at least the run.
+	if charged < widthRunBytes || len(f.runs) != 1 {
 		t.Fatalf("charged %d, %d runs", charged, len(f.runs))
 	}
 	refuse := errors.New("no")

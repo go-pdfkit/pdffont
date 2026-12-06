@@ -56,8 +56,10 @@ func TestAToUnicodeUnderTheCeilingIsReadAndCharged(t *testing.T) {
 	if s, ok := Read(d, dict).Text('A'); !ok || s != "α" {
 		t.Fatalf("Text('A') = %q (%v)", s, ok)
 	}
-	if c.total != int64(len(cmap)) {
-		t.Fatalf("charged %d, want %d", c.total, len(cmap))
+	// The reader now also charges the lexer's bytes of the objects it parsed to
+	// build the font, so the hook sees at least the decoded map, never less.
+	if c.total < int64(len(cmap)) {
+		t.Fatalf("charged %d, want at least %d", c.total, len(cmap))
 	}
 }
 
@@ -73,7 +75,7 @@ func TestAFontProgramIsDecodedUnderTheDocumentBudget(t *testing.T) {
 	d, dict := fontIn(t, build)
 	var c charged
 	d.SetDecodeBudget(reader.DecodeBudget{Charge: c.charge})
-	if _, data, ok := Read(d, dict).Program(); !ok || len(data) != len(program) || c.total != int64(len(program)) {
+	if _, data, ok := Read(d, dict).Program(); !ok || len(data) != len(program) || c.total < int64(len(program)) {
 		t.Fatalf("program: ok %v, %d bytes, charged %d", ok, len(data), c.total)
 	}
 	d, dict = fontIn(t, build)

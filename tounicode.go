@@ -43,20 +43,29 @@ const maxCMapTokens = 4 * maxToUnicodeEntries
 // only meaningful parts are the bfchar and bfrange blocks saying which
 // characters each code stands for.
 func ReadToUnicode(data []byte) map[int]string {
+	out, _ := readCMap(data)
+	return out
+}
+
+// readCMap is ReadToUnicode, also returning the bytes charged to its account
+// (the oracle's measure).
+func readCMap(data []byte) (map[int]string, int) {
 	out := map[int]string{}
 	toks := cmapTokens(data)
+	m := &textMeter{left: maxToUnicodeText}
 	for i := 0; i < len(toks); i++ {
 		switch toks[i].word {
 		case "beginbfchar":
-			i = readBFChar(toks, i+1, out)
+			i = readBFChar(toks, i+1, out, m)
 		case "beginbfrange":
-			i = readBFRange(toks, i+1, out)
+			i = readBFRange(toks, i+1, out, m)
 		}
 	}
+	spent := maxToUnicodeText - m.left
 	if len(out) == 0 {
-		return nil
+		return nil, spent
 	}
-	return out
+	return out, spent
 }
 
 // maxToUnicodeEntries is how many codes one map may name.
@@ -76,6 +85,39 @@ func ReadToUnicode(data []byte) map[int]string {
 // document has to be malformed or hostile to reach it, and a map that does is
 // cut off there rather than being allowed to ask for everything.
 const maxToUnicodeEntries = 1 << 18
+
+// maxToUnicodeString is the longest text one code may stand for, in bytes of
+// UTF-8. Real maps name a ligature or a few combining marks; the 5 338 measured
+// for [maxToUnicodeEntries] stay far below this. A longer value is dropped, not
+// cut: half a text is a wrong text.
+const maxToUnicodeString = 256
+
+// maxToUnicodeText is the account every string a map builds is charged to: the
+// bytes of each destination text plus toUnicodeEntryCost for the entry that
+// holds it. ⛔ The entry cap bounded how MANY strings, and the first version of
+// this account bounded the sum of the SHORT ones only; a bfrange whose base is
+// long copied that base once per code (a 16 KB map retained 819 MB). Every text
+// is charged where it is built, so the retained size follows from the account
+// whatever shape the map has: at most maxToUnicodeText bytes of text.
+const maxToUnicodeText = 8 << 20
+
+// toUnicodeEntryCost is what one map entry holds besides its text: the key, the
+// string header and the map's growth slack.
+const toUnicodeEntryCost = 64
+
+// A textMeter is the account of one ReadToUnicode call.
+type textMeter struct{ left int }
+
+// take charges one destination text of n bytes, and reports whether it fits
+// both the per-string cap and what is left of the account.
+func (m *textMeter) take(n int) bool {
+	cost := n + toUnicodeEntryCost
+	if n > maxToUnicodeString || cost > m.left {
+		return false
+	}
+	m.left -= cost
+	return true
+}
 
 // A cmapToken is one piece of such a program: a hexadecimal string, an array
 // bracket, or a bare word.
@@ -121,18 +163,19 @@ func cmapTokens(b []byte) []cmapToken {
 }
 
 // readBFChar reads pairs of "code, what it stands for" up to the block's end.
-func readBFChar(toks []cmapToken, i int, out map[int]string) int {
+func readBFChar(toks []cmapToken, i int, out map[int]string, m *textMeter) int {
 	for i+1 < len(toks) {
 		if toks[i].word == "endbfchar" {
 			return i
 		}
-		if len(out) >= maxToUnicodeEntries {
-			return i
-		}
+		// No entry-count check here: the text account refuses at 131 072
+		// entries (8 MiB / toUnicodeEntryCost), under maxToUnicodeEntries.
 		if !toks[i].isHex || !toks[i+1].isHex {
 			return i
 		}
-		out[codeOf(toks[i].hex)] = textOf(toks[i+1].hex)
+		if s := textOf(toks[i+1].hex); m.take(len(s)) {
+			out[codeOf(toks[i].hex)] = s
+		}
 		i += 2
 	}
 	return i
@@ -140,7 +183,7 @@ func readBFChar(toks []cmapToken, i int, out map[int]string) int {
 
 // readBFRange reads runs of codes: either a first character the run counts on
 // from, or a list naming each one.
-func readBFRange(toks []cmapToken, i int, out map[int]string) int {
+func readBFRange(toks []cmapToken, i int, out map[int]string, m *textMeter) int {
 	for i+2 < len(toks) {
 		if toks[i].word == "endbfrange" {
 			return i
@@ -152,21 +195,32 @@ func readBFRange(toks []cmapToken, i int, out map[int]string) int {
 		if hi < lo || hi-lo > 1<<16 {
 			return i
 		}
-		if len(out) >= maxToUnicodeEntries {
-			return i
-		}
 		switch {
 		case toks[i+2].isHex:
 			base := utf16Runes(toks[i+2].hex)
+			// A base longer than the per-string cap in runes is never copied
+			// (each rune is at most four bytes, so what is built fits the cap).
+			if len(base) > maxToUnicodeString/4 {
+				i += 3
+				continue
+			}
 			for c := lo; c <= hi && len(out) < maxToUnicodeEntries; c++ {
-				out[c] = countOn(base, c-lo)
+				// Every code of the run holds its own copy of the base, so each
+				// is charged where it is built.
+				s := countOn(base, c-lo)
+				if !m.take(len(s)) {
+					break
+				}
+				out[c] = s
 			}
 			i += 3
 		case toks[i+2].word == "[":
 			j := i + 3
 			for c := lo; c <= hi && j < len(toks) && toks[j].word != "]"; c++ {
 				if toks[j].isHex && len(out) < maxToUnicodeEntries {
-					out[c] = textOf(toks[j].hex)
+					if s := textOf(toks[j].hex); m.take(len(s)) {
+						out[c] = s
+					}
 				}
 				j++
 			}
