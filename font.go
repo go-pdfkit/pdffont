@@ -262,10 +262,12 @@ func (f *Font) CIDToGID(cid int) (int, bool) {
 	if f.cidToGID == nil {
 		return cid, true
 	}
-	i := cid * 2
-	if i+1 >= len(f.cidToGID) {
+	// Compared as a count of pairs: cid*2 overflows a 32-bit int and a negative
+	// identifier is a panic, both for a code the caller did not check.
+	if cid < 0 || cid >= len(f.cidToGID)/2 {
 		return 0, false
 	}
+	i := cid * 2
 	return int(f.cidToGID[i])<<8 | int(f.cidToGID[i+1]), true
 }
 
