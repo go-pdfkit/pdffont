@@ -36,6 +36,7 @@ type Font struct {
 	// Differences array, rather than inheriting from a base encoding.
 	chosen   map[int]bool
 	widths   map[int]float64 // in text space: a thousandth of the point size
+	runs     []widthRun      // /W runs of a composite font, kept as ranges
 	defaultW float64
 	toUni    map[int]string
 	symbolic bool
@@ -76,6 +77,19 @@ func Read(d *reader.Document, dict reader.Dict) *Font {
 	}
 	f.toUni = f.readToUnicode()
 	return f
+}
+
+// HeldBytes is what this font keeps once read, beyond its dictionaries: the
+// /ToUnicode map (counted 64 bytes an entry plus its text, which is what a Go
+// map of strings costs) and the CIDToGIDMap. A renderer that holds many fonts at
+// once charges it to its account; the decodes that made them are charged as
+// they happen, through the document's budget, and are not counted twice here.
+func (f *Font) HeldBytes() int64 {
+	n := int64(len(f.cidToGID)) + f.widthBytes()
+	for _, s := range f.toUni {
+		n += 64 + int64(len(s))
+	}
+	return n
 }
 
 // Kind says how this font's codes are read.
@@ -123,10 +137,54 @@ func (f *Font) Codes(s []byte) []int {
 // Width is how far the pen moves for one code, in text space — a multiple of
 // the point size, so a width of half means half an em.
 func (f *Font) Width(code int) float64 {
-	if w, ok := f.widths[code]; ok {
+	if w, ok := f.widthOf(code); ok {
 		return w
 	}
 	return f.defaultW
+}
+
+// Widths of a composite font are asked for by two-byte codes.
+const (
+	maxCID        = 1<<16 - 1
+	maxWidthRuns  = 1 << 14 // runs of a /W array kept as ranges
+	widthEntryB   = 64      // what a map entry of widths costs
+	widthRunBytes = 32      // what a kept run costs
+)
+
+// widthRun is a /W run `first last w`, kept as the three numbers it is.
+type widthRun struct {
+	first, last int
+	w           float64
+}
+
+// widthOf answers for a code: an identifier the document named alone wins over
+// a run, and of two runs the later one wins.
+func (f *Font) widthOf(code int) (float64, bool) {
+	if w, ok := f.widths[code]; ok {
+		return w, true
+	}
+	for i := len(f.runs) - 1; i >= 0; i-- {
+		if r := f.runs[i]; code >= r.first && code <= r.last {
+			return r.w, true
+		}
+	}
+	return 0, false
+}
+
+// widthBytes is what the widths of this font hold.
+func (f *Font) widthBytes() int64 {
+	return int64(len(f.widths))*widthEntryB + int64(len(f.runs))*widthRunBytes
+}
+
+// chargeWidths puts what a /W array kept on the document's account, once, and a
+// font whose widths the account refuses keeps none: it then advances by its
+// default width, which is what a font with no /W does.
+func (f *Font) chargeWidths() {
+	b := f.doc.DecodeBudget()
+	n := f.widthBytes()
+	if (b.Limit > 0 && n > b.Limit) || (b.Charge != nil && b.Charge(n) != nil) {
+		f.widths, f.runs = map[int]float64{}, nil
+	}
 }
 
 // HasWidth reports whether the document said how wide this code is, rather
@@ -138,7 +196,7 @@ func (f *Font) Width(code int) float64 {
 // stand-in has to take the advances from the stand-in too. Half an em for
 // every letter reads as a typewriter, which is not what the page says.
 func (f *Font) HasWidth(code int) bool {
-	_, ok := f.widths[code]
+	_, ok := f.widthOf(code)
 	return ok
 }
 
@@ -204,10 +262,12 @@ func (f *Font) CIDToGID(cid int) (int, bool) {
 	if f.cidToGID == nil {
 		return cid, true
 	}
-	i := cid * 2
-	if i+1 >= len(f.cidToGID) {
+	// Compared as a count of pairs: cid*2 overflows a 32-bit int and a negative
+	// identifier is a panic, both for a code the caller did not check.
+	if cid < 0 || cid >= len(f.cidToGID)/2 {
 		return 0, false
 	}
+	i := cid * 2
 	return int(f.cidToGID[i])<<8 | int(f.cidToGID[i+1]), true
 }
 
