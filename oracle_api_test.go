@@ -319,8 +319,16 @@ func TestCIDToGIDRefusesWhatTheMapDoesNotHold(t *testing.T) {
 		cid, gid int
 		ok       bool
 	}{{0, 1, true}, {1, 2, true}, {2, 0, false}, {-1, 0, false}, {1 << 30, 0, false}, {1<<31 - 1, 0, false}} {
-		if gid, ok := f.CIDToGID(c.cid); gid != c.gid || ok != c.ok {
-			t.Errorf("CIDToGID(%d) = %d, %v; want %d, %v", c.cid, gid, ok, c.gid, c.ok)
-		}
+		func() {
+			// A missing guard is an index panic; report it as the failure it is.
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("CIDToGID(%d) panicked: %v", c.cid, r)
+				}
+			}()
+			if gid, ok := f.CIDToGID(c.cid); gid != c.gid || ok != c.ok {
+				t.Errorf("CIDToGID(%d) = %d, %v; want %d, %v", c.cid, gid, ok, c.gid, c.ok)
+			}
+		}()
 	}
 }
