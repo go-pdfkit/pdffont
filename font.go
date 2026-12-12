@@ -9,8 +9,14 @@
 package pdffont
 
 import (
+	"sync/atomic"
+
 	"github.com/go-pdfkit/reader"
 )
+
+// cidWidthVisits counts the list entries /W arrays made the reader visit, so a
+// test can say what a shared list costs (bounded by maxWidthWork per array).
+var cidWidthVisits atomic.Int64
 
 // A Kind says how a font's codes are read.
 type Kind int
@@ -146,9 +152,10 @@ func (f *Font) Width(code int) float64 {
 // Widths of a composite font are asked for by two-byte codes.
 const (
 	maxCID        = 1<<16 - 1
-	maxWidthRuns  = 1 << 14 // runs of a /W array kept as ranges
-	widthEntryB   = 64      // what a map entry of widths costs
-	widthRunBytes = 32      // what a kept run costs
+	maxWidthRuns  = 1 << 14          // runs of a /W array kept as ranges
+	maxWidthWork  = 4 * (maxCID + 1) // list entries one /W array may make the reader visit
+	widthEntryB   = 64               // what a map entry of widths costs
+	widthRunBytes = 32               // what a kept run costs
 )
 
 // widthRun is a /W run `first last w`, kept as the three numbers it is.

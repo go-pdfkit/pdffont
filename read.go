@@ -174,6 +174,7 @@ func (f *Font) readCIDWidths(kid reader.Dict) {
 	if !ok {
 		return
 	}
+	work := 0 // list entries visited so far
 	for i := 0; i < len(arr); {
 		first, ok := reader.ToInt(resolve(f.doc, arr[i]))
 		if !ok || i+1 >= len(arr) {
@@ -181,7 +182,15 @@ func (f *Font) readCIDWidths(kid reader.Dict) {
 		}
 		next := resolve(f.doc, arr[i+1])
 		if list, ok := reader.ToArray(next); ok {
+			// ⛔ The same indirect list named N times is N × its length of work for a
+			// file that holds it once. A well-formed /W names each identifier once
+			// (at most maxCID+1 entries); four times that is generous, and the rest
+			// of the array is not read.
+			if work += len(list); work > maxWidthWork {
+				return
+			}
 			for k, e := range list {
+				cidWidthVisits.Add(1)
 				id := first + int64(k)
 				if id < 0 || id > maxCID {
 					continue
