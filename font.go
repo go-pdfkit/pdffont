@@ -9,6 +9,7 @@
 package pdffont
 
 import (
+	"errors"
 	"sync/atomic"
 
 	"github.com/go-pdfkit/reader"
@@ -48,6 +49,12 @@ type Font struct {
 	toUni    map[int]string
 	symbolic bool
 
+	// err is the first refusal by the document's budget or delivery ceiling of
+	// a stream this font decoded. A font whose map was refused reads text the
+	// way a font with no map does, which is a wrong answer, not a degraded one:
+	// whoever holds the budget must be able to ask.
+	err error
+
 	// fallback is a last resort for codes the document itself says nothing
 	// about: what the embedded font program calls them. A caller that can
 	// read the program installs one.
@@ -84,6 +91,19 @@ func Read(d *reader.Document, dict reader.Dict) *Font {
 	}
 	f.toUni = f.readToUnicode()
 	return f
+}
+
+// Err reports the first refusal, by the document's decode budget or delivery
+// ceiling ([reader.ErrOverBudget]), of a stream this font decoded: its
+// /ToUnicode map, its CIDToGIDMap or its program. Nil when nothing was refused.
+// A stream that is merely damaged is not a refusal and is not reported.
+func (f *Font) Err() error { return f.err }
+
+// refused records err when it is a refusal by the budget or the ceiling.
+func (f *Font) refused(err error) {
+	if f.err == nil && errors.Is(err, reader.ErrOverBudget) {
+		f.err = err
+	}
 }
 
 // HeldBytes is what this font keeps once read, beyond its dictionaries: the
@@ -286,6 +306,7 @@ func (f *Font) Program() (reader.Name, []byte, bool) {
 		}
 		data, img, err := f.doc.DecodeStream(stream)
 		if err != nil || img != "" {
+			f.refused(err)
 			continue
 		}
 		return key, data, true

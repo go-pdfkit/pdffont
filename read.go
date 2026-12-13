@@ -161,7 +161,9 @@ func (f *Font) readComposite() {
 	f.descriptor, _ = f.doc.GetDict(kid, "FontDescriptor")
 	f.symbolic = symbolicFlag(f.doc, f.descriptor)
 	if stream, ok := reader.ToStream(resolve(f.doc, kid.Get("CIDToGIDMap"))); ok {
-		if data, img, err := f.doc.DecodeStream(stream); err == nil && img == "" {
+		data, img, err := f.doc.DecodeStream(stream)
+		f.refused(err)
+		if err == nil && img == "" {
 			f.cidToGID = data
 		}
 	}

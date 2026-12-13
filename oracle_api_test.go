@@ -87,6 +87,8 @@ func exerciseAPI(d *reader.Document, dict reader.Dict) {
 	}
 	touch("Font.HeldBytes")
 	_ = f.HeldBytes()
+	touch("Font.Err")
+	_ = f.Err()
 	touch("Font.Kind")
 	_ = f.Kind()
 	touch("Font.Dict")

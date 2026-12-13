@@ -21,6 +21,7 @@ func (f *Font) readToUnicode() map[int]string {
 	// maxCMapBytes is refused while it inflates, never tokenised.
 	dec := f.doc.DecodeStreamRecoveringLimit(stream, maxCMapBytes)
 	if dec.Recovered || dec.Image != "" {
+		f.refused(dec.Cause)
 		return nil
 	}
 	return ReadToUnicode(dec.Data)
