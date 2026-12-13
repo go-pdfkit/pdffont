@@ -43,6 +43,18 @@ func TestR17WidthIndexEqualsTheScan(t *testing.T) {
 	}
 }
 
+// A font with no /W runs costs nothing: the index is nil and building it
+// allocates nothing (the guard on an empty run list).
+func TestR17NoRunsBuildNoIndex(t *testing.T) {
+	if s := buildWidthIndex(nil); s != nil {
+		t.Fatalf("index of no runs = %v", s)
+	}
+	allocs := testing.AllocsPerRun(100, func() { _ = buildWidthIndex(nil) })
+	if allocs != 0 {
+		t.Fatalf("%v allocations for no runs", allocs)
+	}
+}
+
 // Width must not walk the run list: with the runs gone the index still
 // answers, and it holds at most two segments per run.
 func TestR17WidthDoesNotScanTheRuns(t *testing.T) {
