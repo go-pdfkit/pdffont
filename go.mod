@@ -2,4 +2,4 @@ module github.com/go-pdfkit/pdffont
 
 go 1.27.4
 
-require github.com/go-pdfkit/reader v0.22.1-0.20261213003618-756a3fca5044
+require github.com/go-pdfkit/reader v0.22.1-0.20261213013536-21c425bdec4c

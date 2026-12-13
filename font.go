@@ -43,6 +43,7 @@ type Font struct {
 	chosen   map[int]bool
 	widths   map[int]float64 // in text space: a thousandth of the point size
 	runs     []widthRun      // /W runs of a composite font, kept as ranges
+	segs     []widthSeg      // runs as disjoint sorted segments, searched by Width
 	defaultW float64
 	toUni    map[int]string
 	symbolic bool
@@ -170,12 +171,7 @@ func (f *Font) widthOf(code int) (float64, bool) {
 	if w, ok := f.widths[code]; ok {
 		return w, true
 	}
-	for i := len(f.runs) - 1; i >= 0; i-- {
-		if r := f.runs[i]; code >= r.first && code <= r.last {
-			return r.w, true
-		}
-	}
-	return 0, false
+	return lookupWidth(f.segs, code)
 }
 
 // widthBytes is what the widths of this font hold.
@@ -192,6 +188,7 @@ func (f *Font) chargeWidths() {
 	if (b.Limit > 0 && n > b.Limit) || (b.Charge != nil && b.Charge(n) != nil) {
 		f.widths, f.runs = map[int]float64{}, nil
 	}
+	f.segs = buildWidthIndex(f.runs) // once per font, after the last run is kept
 }
 
 // HasWidth reports whether the document said how wide this code is, rather
