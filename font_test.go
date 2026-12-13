@@ -193,9 +193,16 @@ func TestACompositeFont(t *testing.T) {
 			t.Errorf("CIDToGID(%d) = %d (%v), want %d", cid, got, ok, want)
 		}
 	}
-	if _, ok := f.CIDToGID(99); ok {
-		t.Error("an identifier past the end of the map was mapped")
-	}
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("an identifier past the end of the map panicked: %v", r)
+			}
+		}()
+		if _, ok := f.CIDToGID(99); ok {
+			t.Error("an identifier past the end of the map was mapped")
+		}
+	}()
 	if _, ok := f.GlyphName(1); ok {
 		t.Error("a composite font named a glyph")
 	}
