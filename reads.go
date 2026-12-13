@@ -29,10 +29,11 @@ func (f *Font) resolve(o reader.Object) reader.Object {
 // then reports it.
 func (f *Font) charge(n int64) bool {
 	b := f.doc.DecodeBudget()
-	if b.Charge == nil {
-		return true
+	var err error
+	if b.Charge != nil {
+		err = b.Charge(n)
 	}
-	if err := b.Charge(n); err != nil {
+	if err != nil {
 		f.refused(fmt.Errorf("%w: %w", reader.ErrOverBudget, err))
 		return false
 	}
