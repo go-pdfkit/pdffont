@@ -36,7 +36,11 @@ func TestR16RWSharedListIsQuadratic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dict, ok := reader.ToDict(resolve(d, font))
+	obj, err := d.Resolve(font)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dict, ok := reader.ToDict(obj)
 	if !ok {
 		t.Fatal("no font")
 	}

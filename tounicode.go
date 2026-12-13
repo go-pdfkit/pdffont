@@ -12,7 +12,7 @@ import (
 // but not read: a subsetted font naming its glyphs by number carries no other
 // clue.
 func (f *Font) readToUnicode() map[int]string {
-	stream, ok := reader.ToStream(resolve(f.doc, f.dict.Get("ToUnicode")))
+	stream, ok := reader.ToStream(f.resolve(f.dict.Get("ToUnicode")))
 	if !ok {
 		return nil
 	}
@@ -24,8 +24,19 @@ func (f *Font) readToUnicode() map[int]string {
 		f.refused(dec.Cause)
 		return nil
 	}
-	return ReadToUnicode(dec.Data)
+	// The tokens are charged as they are built, a chunk at a time: an empty <>
+	// is two bytes and a 48-byte token, so a 4 MiB map of them allocated 257 MiB
+	// that no account saw.
+	out, _ := readCMapCharged(dec.Data, f.charge)
+	return out
 }
+
+// cmapTokenCost is what one token costs while the map is tokenised: the struct,
+// its text or digits, and the growth of the slice that holds it.
+const cmapTokenCost = 128
+
+// cmapChunk is how many tokens are built between two charges.
+const cmapChunk = 1024
 
 // maxCMapBytes is the largest decoded /ToUnicode map read, 4 MiB.
 //
@@ -51,8 +62,17 @@ func ReadToUnicode(data []byte) map[int]string {
 // readCMap is ReadToUnicode, also returning the bytes charged to its account
 // (the oracle's measure).
 func readCMap(data []byte) (map[int]string, int) {
+	return readCMapCharged(data, nil)
+}
+
+// readCMapCharged is readCMap with the tokens charged to charge, when given; a
+// refusal stops the tokenising and the map is dropped, never half read.
+func readCMapCharged(data []byte, charge func(int64) bool) (map[int]string, int) {
 	out := map[int]string{}
-	toks := cmapTokens(data)
+	toks, ok := cmapTokens(data, charge)
+	if !ok {
+		return nil, 0
+	}
 	m := &textMeter{left: maxToUnicodeText}
 	for i := 0; i < len(toks); i++ {
 		switch toks[i].word {
@@ -130,9 +150,20 @@ type cmapToken struct {
 
 // cmapTokens cuts the program up. Only three shapes matter — a hexadecimal
 // string, a bracket, and a word — and everything else can be a word.
-func cmapTokens(b []byte) []cmapToken {
+//
+// charge, when not nil, is asked for cmapTokenCost bytes per token before each
+// chunk of cmapChunk is built; false from it stops the work and the result is
+// refused.
+func cmapTokens(b []byte, charge func(int64) bool) ([]cmapToken, bool) {
 	var out []cmapToken
+	covered := 0 // tokens already paid for
 	for i := 0; i < len(b) && len(out) < maxCMapTokens; {
+		if charge != nil && len(out) >= covered {
+			if !charge(cmapChunk * cmapTokenCost) {
+				return nil, false
+			}
+			covered += cmapChunk
+		}
 		c := b[i]
 		switch {
 		case c == '%':
@@ -160,7 +191,7 @@ func cmapTokens(b []byte) []cmapToken {
 			i = j
 		}
 	}
-	return out
+	return out, true
 }
 
 // readBFChar reads pairs of "code, what it stands for" up to the block's end.

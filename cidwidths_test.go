@@ -101,8 +101,13 @@ func TestCIDWidthsAreChargedAndRefusedWithTheDocumentBudget(t *testing.T) {
 	if len(f.runs) != 0 || f.HeldBytes() != 0 || f.Width(5) != 1 {
 		t.Fatalf("a refused account kept %d runs", len(f.runs))
 	}
+	if !errors.Is(f.Err(), reader.ErrOverBudget) || !errors.Is(f.Err(), refuse) {
+		t.Fatalf("a refused account is reported as %v", f.Err())
+	}
+	// The per-filter Limit is not the document's account: it does not take the
+	// widths away, and refuses nothing.
 	f = widthsFont(t, run(0, 100, 500), &reader.DecodeBudget{Limit: widthRunBytes - 1})
-	if len(f.runs) != 0 {
-		t.Fatal("widths past the limit were kept")
+	if len(f.runs) != 1 || f.Err() != nil {
+		t.Fatalf("a limit alone dropped the widths: %d runs, %v", len(f.runs), f.Err())
 	}
 }

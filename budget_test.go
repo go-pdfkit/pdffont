@@ -107,8 +107,8 @@ func TestAToUnicodeMapThatDidNotDecodeWholeSaysNothing(t *testing.T) {
 
 // A map is cut into at most maxCMapTokens tokens, whatever its size.
 func TestACMapIsCutIntoABoundedNumberOfTokens(t *testing.T) {
-	toks := cmapTokens(bytes.Repeat([]byte("<>"), maxCMapBytes/2))
-	if len(toks) != maxCMapTokens {
+	toks, ok := cmapTokens(bytes.Repeat([]byte("<>"), maxCMapBytes/2), nil)
+	if !ok || len(toks) != maxCMapTokens {
 		t.Fatalf("%d tokens, want exactly the cap %d", len(toks), maxCMapTokens)
 	}
 }

@@ -78,7 +78,7 @@ func Read(d *reader.Document, dict reader.Dict) *Font {
 		doc: d, dict: dict, widths: map[int]float64{}, defaultW: 0.5,
 		fontMatrix: [6]float64{0.001, 0, 0, 0.001, 0, 0},
 	}
-	switch sub, _ := reader.ToName(resolve(d, dict.Get("Subtype"))); sub {
+	switch sub, _ := reader.ToName(f.resolve(dict.Get("Subtype"))); sub {
 	case "Type0":
 		f.kind = Composite
 		f.readComposite()
@@ -203,9 +203,9 @@ func (f *Font) widthBytes() int64 {
 // font whose widths the account refuses keeps none: it then advances by its
 // default width, which is what a font with no /W does.
 func (f *Font) chargeWidths() {
-	b := f.doc.DecodeBudget()
-	n := f.widthBytes()
-	if (b.Limit > 0 && n > b.Limit) || (b.Charge != nil && b.Charge(n) != nil) {
+	// Only the Charge hook is the document's account: Limit bounds one filter's
+	// output, not what the fonts hold.
+	if !f.charge(f.widthBytes()) {
 		f.widths, f.runs = map[int]float64{}, nil
 	}
 	f.segs = buildWidthIndex(f.runs) // once per font, after the last run is kept
@@ -300,7 +300,7 @@ func (f *Font) CIDToGID(cid int) (int, bool) {
 // standard face and many others besides.
 func (f *Font) Program() (reader.Name, []byte, bool) {
 	for _, key := range []reader.Name{"FontFile2", "FontFile3", "FontFile"} {
-		stream, ok := reader.ToStream(resolve(f.doc, f.descriptor.Get(key)))
+		stream, ok := reader.ToStream(f.resolve(f.descriptor.Get(key)))
 		if !ok {
 			continue
 		}
@@ -312,13 +312,6 @@ func (f *Font) Program() (reader.Name, []byte, bool) {
 		return key, data, true
 	}
 	return "", nil, false
-}
-
-// resolve follows an indirect reference. A document that opened cannot fail to
-// resolve one, so there is nothing to handle at every use.
-func resolve(d *reader.Document, o reader.Object) reader.Object {
-	out, _ := d.Resolve(o)
-	return out
 }
 
 // floatOf reads a number, or gives a default.
