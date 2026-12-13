@@ -10,7 +10,9 @@ import (
 // methods below, or hands its error to [Font.refused]: the reader refuses a load
 // that passes its budget or its ceiling with an error, and an error dropped with
 // a blank identifier reads as "there was nothing there" - a font that says it is
-// narrower than it is, with Err() nil. errflow_r20_test.go holds this by type.
+// narrower than it is, with Err() nil. errflow_r20_test.go is a tripwire for the common shapes (it does not
+// prove no refusal is dropped; its doc comment lists what it does not hold), to
+// be replaced by the fleet budgetgate rule.
 
 // resolve follows an indirect reference. It gives nil for a load that failed,
 // which no To* accepts, and records the failure when it is a refusal.
