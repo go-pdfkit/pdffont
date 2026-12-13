@@ -56,6 +56,31 @@ func TestWidthsTheAccountRefusesAreReported(t *testing.T) {
 	}
 }
 
+// floatArray gives nothing - nil, not an empty slice - for what is not an array
+// of numbers, and the account takes a charge with no hook installed.
+func TestFloatArrayReadsNumbersOrNothing(t *testing.T) {
+	f := fontDoc(t, func(w *reader.Writer) reader.Dict {
+		return reader.Dict{"Subtype": reader.Name("Type1")}
+	})
+	if got := f.floatArray(reader.Integer(3)); got != nil {
+		t.Errorf("a number is not an array: %v", got)
+	}
+	if got := f.floatArray(reader.Array{reader.Integer(1), reader.Name("x")}); got != nil {
+		t.Errorf("a name is not a number: %v", got)
+	}
+	if got := f.floatArray(reader.Array{reader.Integer(1), reader.Real(2.5)}); len(got) != 2 || got[1] != 2.5 {
+		t.Errorf("numbers: %v", got)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("charging with no hook installed panicked: %v", r)
+		}
+	}()
+	if !f.charge(1 << 40) {
+		t.Errorf("no hook is no refusal")
+	}
+}
+
 // A map of the most tokens is charged to the document's account while it is
 // tokenised, and refused by it; without a hook it is read as before.
 func TestCMapTokensAreChargedToTheAccount(t *testing.T) {

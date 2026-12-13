@@ -69,10 +69,8 @@ func readCMap(data []byte) (map[int]string, int) {
 // refusal stops the tokenising and the map is dropped, never half read.
 func readCMapCharged(data []byte, charge func(int64) bool) (map[int]string, int) {
 	out := map[int]string{}
-	toks, ok := cmapTokens(data, charge)
-	if !ok {
-		return nil, 0
-	}
+	// A refused account gives no tokens, and no tokens give no map.
+	toks, _ := cmapTokens(data, charge)
 	m := &textMeter{left: maxToUnicodeText}
 	for i := 0; i < len(toks); i++ {
 		switch toks[i].word {
