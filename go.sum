@@ -1,2 +1,2 @@
-github.com/go-pdfkit/reader v0.22.1-0.20261213101744-9ce7d91aee2f h1:YkPoP1Q/4oR0XZEsslkVOLbSZ+oEShCh8BTjYgy9xnw=
-github.com/go-pdfkit/reader v0.22.1-0.20261213101744-9ce7d91aee2f/go.mod h1:aNiWBqKC1okVwZejagS3vgE18gc3hTw2c5VCi1LN/Sw=
+github.com/go-pdfkit/reader v0.23.0 h1:lqBsQ4UUhUKXdF9FBCnTgTrnNGKVY1Ai8lKl5g5WRWE=
+github.com/go-pdfkit/reader v0.23.0/go.mod h1:aNiWBqKC1okVwZejagS3vgE18gc3hTw2c5VCi1LN/Sw=
