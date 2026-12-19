@@ -9,8 +9,15 @@
 package pdffont
 
 import (
+	"errors"
+	"sync/atomic"
+
 	"github.com/go-pdfkit/reader"
 )
+
+// cidWidthVisits counts the list entries /W arrays made the reader visit, so a
+// test can say what a shared list costs (bounded by maxWidthWork per array).
+var cidWidthVisits atomic.Int64
 
 // A Kind says how a font's codes are read.
 type Kind int
@@ -36,9 +43,17 @@ type Font struct {
 	// Differences array, rather than inheriting from a base encoding.
 	chosen   map[int]bool
 	widths   map[int]float64 // in text space: a thousandth of the point size
+	runs     []widthRun      // /W runs of a composite font, kept as ranges
+	segs     []widthSeg      // runs as disjoint sorted segments, searched by Width
 	defaultW float64
 	toUni    map[int]string
 	symbolic bool
+
+	// err is the first refusal by the document's budget or delivery ceiling of
+	// a stream this font decoded. A font whose map was refused reads text the
+	// way a font with no map does, which is a wrong answer, not a degraded one:
+	// whoever holds the budget must be able to ask.
+	err error
 
 	// fallback is a last resort for codes the document itself says nothing
 	// about: what the embedded font program calls them. A caller that can
@@ -63,7 +78,7 @@ func Read(d *reader.Document, dict reader.Dict) *Font {
 		doc: d, dict: dict, widths: map[int]float64{}, defaultW: 0.5,
 		fontMatrix: [6]float64{0.001, 0, 0, 0.001, 0, 0},
 	}
-	switch sub, _ := reader.ToName(resolve(d, dict.Get("Subtype"))); sub {
+	switch sub, _ := reader.ToName(f.resolve(dict.Get("Subtype"))); sub {
 	case "Type0":
 		f.kind = Composite
 		f.readComposite()
@@ -76,6 +91,32 @@ func Read(d *reader.Document, dict reader.Dict) *Font {
 	}
 	f.toUni = f.readToUnicode()
 	return f
+}
+
+// Err reports the first refusal, by the document's decode budget or delivery
+// ceiling ([reader.ErrOverBudget]), of a stream this font decoded: its
+// /ToUnicode map, its CIDToGIDMap or its program. Nil when nothing was refused.
+// A stream that is merely damaged is not a refusal and is not reported.
+func (f *Font) Err() error { return f.err }
+
+// refused records err when it is a refusal by the budget or the ceiling.
+func (f *Font) refused(err error) {
+	if f.err == nil && errors.Is(err, reader.ErrOverBudget) {
+		f.err = err
+	}
+}
+
+// HeldBytes is what this font keeps once read, beyond its dictionaries: the
+// /ToUnicode map (counted 64 bytes an entry plus its text, which is what a Go
+// map of strings costs) and the CIDToGIDMap. A renderer that holds many fonts at
+// once charges it to its account; the decodes that made them are charged as
+// they happen, through the document's budget, and are not counted twice here.
+func (f *Font) HeldBytes() int64 {
+	n := int64(len(f.cidToGID)) + f.widthBytes()
+	for _, s := range f.toUni {
+		n += 64 + int64(len(s))
+	}
+	return n
 }
 
 // Kind says how this font's codes are read.
@@ -123,10 +164,51 @@ func (f *Font) Codes(s []byte) []int {
 // Width is how far the pen moves for one code, in text space — a multiple of
 // the point size, so a width of half means half an em.
 func (f *Font) Width(code int) float64 {
-	if w, ok := f.widths[code]; ok {
+	if w, ok := f.widthOf(code); ok {
 		return w
 	}
 	return f.defaultW
+}
+
+// Widths of a composite font are asked for by two-byte codes.
+const (
+	maxCID        = 1<<16 - 1
+	maxWidthRuns  = 1 << 14          // runs of a /W array kept as ranges
+	maxWidthWork  = 4 * (maxCID + 1) // list entries one /W array may make the reader visit
+	widthEntryB   = 64               // what a map entry of widths costs
+	widthRunBytes = 32               // what a kept run costs
+)
+
+// widthRun is a /W run `first last w`, kept as the three numbers it is.
+type widthRun struct {
+	first, last int
+	w           float64
+}
+
+// widthOf answers for a code: an identifier the document named alone wins over
+// a run, and of two runs the later one wins.
+func (f *Font) widthOf(code int) (float64, bool) {
+	if w, ok := f.widths[code]; ok {
+		return w, true
+	}
+	return lookupWidth(f.segs, code)
+}
+
+// widthBytes is what the widths of this font hold.
+func (f *Font) widthBytes() int64 {
+	return int64(len(f.widths))*widthEntryB + int64(len(f.runs))*widthRunBytes
+}
+
+// chargeWidths puts what a /W array kept on the document's account, once, and a
+// font whose widths the account refuses keeps none: it then advances by its
+// default width, which is what a font with no /W does.
+func (f *Font) chargeWidths() {
+	// Only the Charge hook is the document's account: Limit bounds one filter's
+	// output, not what the fonts hold.
+	if !f.charge(f.widthBytes()) {
+		f.widths, f.runs = map[int]float64{}, nil
+	}
+	f.segs = buildWidthIndex(f.runs) // once per font, after the last run is kept
 }
 
 // HasWidth reports whether the document said how wide this code is, rather
@@ -138,7 +220,7 @@ func (f *Font) Width(code int) float64 {
 // stand-in has to take the advances from the stand-in too. Half an em for
 // every letter reads as a typewriter, which is not what the page says.
 func (f *Font) HasWidth(code int) bool {
-	_, ok := f.widths[code]
+	_, ok := f.widthOf(code)
 	return ok
 }
 
@@ -204,10 +286,12 @@ func (f *Font) CIDToGID(cid int) (int, bool) {
 	if f.cidToGID == nil {
 		return cid, true
 	}
-	i := cid * 2
-	if i+1 >= len(f.cidToGID) {
+	// Compared as a count of pairs: cid*2 overflows a 32-bit int and a negative
+	// identifier is a panic, both for a code the caller did not check.
+	if cid < 0 || cid >= len(f.cidToGID)/2 {
 		return 0, false
 	}
+	i := cid * 2
 	return int(f.cidToGID[i])<<8 | int(f.cidToGID[i+1]), true
 }
 
@@ -216,24 +300,18 @@ func (f *Font) CIDToGID(cid int) (int, bool) {
 // standard face and many others besides.
 func (f *Font) Program() (reader.Name, []byte, bool) {
 	for _, key := range []reader.Name{"FontFile2", "FontFile3", "FontFile"} {
-		stream, ok := reader.ToStream(resolve(f.doc, f.descriptor.Get(key)))
+		stream, ok := reader.ToStream(f.resolve(f.descriptor.Get(key)))
 		if !ok {
 			continue
 		}
 		data, img, err := f.doc.DecodeStream(stream)
 		if err != nil || img != "" {
+			f.refused(err)
 			continue
 		}
 		return key, data, true
 	}
 	return "", nil, false
-}
-
-// resolve follows an indirect reference. A document that opened cannot fail to
-// resolve one, so there is nothing to handle at every use.
-func resolve(d *reader.Document, o reader.Object) reader.Object {
-	out, _ := d.Resolve(o)
-	return out
 }
 
 // floatOf reads a number, or gives a default.
