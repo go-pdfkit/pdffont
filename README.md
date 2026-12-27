@@ -28,6 +28,18 @@ whose widths are in a space of their own.
 And `/ToUnicode`, which is the one thing in a PDF that says what its text
 actually **says**. Without it a page can be drawn but not read.
 
+## The fourteen standard fonts
+
+Times, Helvetica, Courier, Symbol and ZapfDingbats may be named with no
+`/Widths` at all. `Font.Width` then gives the advances of Adobe's metrics,
+found through the font's encoding and `/Differences`, and `StandardWidth`
+gives them by glyph name. The other names accepted (Arial, TimesNewRoman,
+CourierNew and their styles) are those
+[Poppler](https://poppler.freedesktop.org/) accepts.
+
+`Font.HasWidth` stays false for such a font: the document did not state these
+widths, and a viewer may draw it with a substitute.
+
 ## What it refuses to guess
 
 A font that says it is **symbolic** is addressed through its own character
@@ -73,3 +85,9 @@ Documentation for all of it: <https://go-pdfkit.github.io/docs/>
 ## Licence
 
 BSD-3-Clause.
+
+The metrics of the standard fonts are not: `testdata/std14` holds Adobe's
+Core 14 AFM files, unmodified, with their licence
+([MustRead.html](testdata/std14/MustRead.html): use, copy and distribute for
+any purpose without charge, keeping the copyright notices), and
+`std14_tables.go` is derived from them and says so.

@@ -149,6 +149,9 @@ func exerciseFree(data []byte) {
 		_, _ = RuneOfGlyphName(n)
 		_, _ = TextOfGlyphName(n)
 	}
+	touch("StandardWidth")
+	_, _ = StandardWidth(string(data), "A")
+	_, _ = StandardWidth("Helvetica", string(data))
 	touch("TrimText")
 	_ = TrimText(string(data))
 }
