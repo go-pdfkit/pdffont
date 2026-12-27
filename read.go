@@ -9,6 +9,7 @@ func (f *Font) readSimple() {
 	f.symbolic = f.symbolicFlag(f.descriptor)
 	f.names = f.readEncoding()
 	f.readSimpleWidths()
+	f.readStandard()
 }
 
 // readType3 reads a font whose glyphs are little drawings.

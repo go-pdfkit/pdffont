@@ -391,12 +391,13 @@ func TestWhetherTheDocumentSaidHowWideACodeIs(t *testing.T) {
 		return reader.Dict{"Type": reader.Name("Font"), "Subtype": reader.Name("Type1"),
 			"BaseFont": reader.Name("Times-Bold")}
 	})
-	for _, code := range []int{'A', 'z', ' '} {
+	// Its advances are the face's own all the same.
+	for code, want := range map[int]float64{'A': 0.722, 'z': 0.444, ' ': 0.25} {
 		if bare.HasWidth(code) {
 			t.Errorf("a font with no widths says it has one for %q", rune(code))
 		}
-		if got := bare.Width(code); got != 0.5 {
-			t.Errorf("its fallback width is %v", got)
+		if got := bare.Width(code); got != want {
+			t.Errorf("its width for %q is %v, want %v", rune(code), got, want)
 		}
 	}
 }

@@ -48,6 +48,8 @@ type Font struct {
 	defaultW float64
 	toUni    map[int]string
 	symbolic bool
+	// std is the standard font named by a simple font that lists no widths.
+	std *std14Face
 
 	// err is the first refusal by the document's budget or delivery ceiling of
 	// a stream this font decoded. A font whose map was refused reads text the
@@ -166,8 +168,14 @@ func (f *Font) Codes(s []byte) []int {
 
 // Width is how far the pen moves for one code, in text space — a multiple of
 // the point size, so a width of half means half an em.
+//
+// A font naming one of the fourteen standard faces and listing no /Widths
+// advances by that face's metrics, although [Font.HasWidth] stays false.
 func (f *Font) Width(code int) float64 {
 	if w, ok := f.widthOf(code); ok {
+		return w
+	}
+	if w, ok := f.standardWidth(code); ok {
 		return w
 	}
 	return f.defaultW
@@ -218,10 +226,11 @@ func (f *Font) chargeWidths() {
 // than the width being the fallback [Font.Width] gives for one it did not.
 //
 // It matters for a font the document does not carry. One of the fourteen
-// standard faces is written with no widths at all — every reader is expected
-// to know Times and Helvetica and Courier by heart — so a reader drawing a
-// stand-in has to take the advances from the stand-in too. Half an em for
-// every letter reads as a typewriter, which is not what the page says.
+// standard faces may be written with no widths at all, and then [Font.Width]
+// gives the standard face's own advance: what a viewer is expected to use, but
+// not something the document states, and a viewer may draw with a substitute.
+// So this stays false, a reader drawing a stand-in takes the stand-in's
+// advances, and a caller that must be sure where a glyph is must not be.
 func (f *Font) HasWidth(code int) bool {
 	_, ok := f.widthOf(code)
 	return ok
