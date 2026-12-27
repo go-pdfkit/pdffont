@@ -105,6 +105,38 @@ func TestStandardWidthsAreOnlyForSimpleFontsWithNoWidths(t *testing.T) {
 	}
 }
 
+// Every name accepted stands for its own face.
+func TestStandardNames(t *testing.T) {
+	for face, names := range map[*std14Face][]string{
+		&faceCourier: {"Courier", "Courier-Oblique", "Courier-Bold", "Courier-BoldOblique",
+			"Courier,Italic", "Courier,Bold", "Courier,BoldItalic",
+			"CourierNew", "CourierNew,Italic", "CourierNew,Bold", "CourierNew,BoldItalic",
+			"CourierNew-Italic", "CourierNew-Bold", "CourierNew-BoldItalic",
+			"CourierNewPSMT", "CourierNewPS-ItalicMT", "CourierNewPS-BoldMT", "CourierNewPS-BoldItalicMT"},
+		&faceHelvetica: {"Helvetica", "Helvetica-Oblique", "Helvetica,Italic", "Helvetica-Italic",
+			"Arial", "Arial,Italic", "Arial-Italic", "Arial-ItalicMT", "ArialMT"},
+		&faceHelveticaBold: {"Helvetica-Bold", "Helvetica-BoldOblique", "Helvetica,Bold", "Helvetica,BoldItalic",
+			"Helvetica-BoldItalic", "Arial,Bold", "Arial,BoldItalic", "Arial-Bold", "Arial-BoldItalic",
+			"Arial-BoldMT", "Arial-BoldItalicMT"},
+		&faceTimesRoman: {"Times-Roman", "TimesNewRoman", "TimesNewRomanPS", "TimesNewRomanPSMT"},
+		&faceTimesBold: {"Times-Bold", "TimesNewRoman,Bold", "TimesNewRoman-Bold", "TimesNewRomanPS-Bold",
+			"TimesNewRomanPS-BoldMT", "TimesNewRomanPSMT,Bold"},
+		&faceTimesItalic: {"Times-Italic", "TimesNewRoman,Italic", "TimesNewRoman-Italic", "TimesNewRomanPS-Italic",
+			"TimesNewRomanPS-ItalicMT", "TimesNewRomanPSMT,Italic"},
+		&faceTimesBoldItalic: {"Times-BoldItalic", "TimesNewRoman,BoldItalic", "TimesNewRoman-BoldItalic",
+			"TimesNewRomanPS-BoldItalic", "TimesNewRomanPS-BoldItalicMT", "TimesNewRomanPSMT,BoldItalic"},
+		&faceSymbol: {"Symbol", "Symbol,Italic", "Symbol,Bold", "Symbol,BoldItalic",
+			"SymbolMT", "SymbolMT,Italic", "SymbolMT,Bold", "SymbolMT,BoldItalic"},
+		&faceZapfDingbats: {"ZapfDingbats"},
+	} {
+		for _, name := range names {
+			if std14FaceOf(name) != face {
+				t.Errorf("%s: not its face", name)
+			}
+		}
+	}
+}
+
 func TestStandardWidth(t *testing.T) {
 	for _, c := range []struct {
 		base, glyph string
