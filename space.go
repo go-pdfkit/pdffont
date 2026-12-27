@@ -1,5 +1,7 @@
 package pdffont
 
+import "math"
+
 // A spaceWidth is what [Font.SpaceWidth] found, kept so that a font is searched
 // once however many strings it draws.
 type spaceWidth struct {
@@ -37,6 +39,11 @@ func (f *Font) findSpace() *spaceWidth {
 	consider := func(code int, text string) {
 		w, ok := f.widthOf(code)
 		if TrimText(text) != " " || !ok || w <= 0 {
+			return
+		}
+		// A file can state a number that overflows, and no gap is measured
+		// against that.
+		if math.IsNaN(w) || math.IsInf(w, 0) {
 			return
 		}
 		if !found.stated || code < lowest {

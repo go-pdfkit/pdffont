@@ -1,6 +1,7 @@
 package pdffont
 
 import (
+	"math"
 	"testing"
 
 	"github.com/go-pdfkit/reader"
@@ -85,5 +86,15 @@ func TestSpaceWidthAfterAFallback(t *testing.T) {
 	f.SetFallback(func(code int) (string, bool) { return " ", code == 1 })
 	if got, stated := f.SpaceWidth(); got != 0.333 || !stated {
 		t.Errorf("SpaceWidth() = %v, %v, want 0.333, true", got, stated)
+	}
+}
+
+// A width no line can be measured against is no width.
+func TestSpaceWidthThatIsNotAFiniteNumber(t *testing.T) {
+	for _, w := range []float64{math.NaN(), math.Inf(1)} {
+		f := &Font{widths: map[int]float64{32: w}, toUni: map[int]string{32: " "}, kind: Composite}
+		if got, stated := f.SpaceWidth(); stated {
+			t.Errorf("SpaceWidth() = %v, %v for a width of %v", got, stated, w)
+		}
 	}
 }
