@@ -68,6 +68,9 @@ type Font struct {
 	fontMatrix [6]float64
 	charProcs  reader.Dict
 	t3Res      reader.Dict
+
+	// space keeps what SpaceWidth found.
+	space atomic.Pointer[spaceWidth]
 }
 
 // Read takes what a font dictionary says. It never fails: a dictionary that
@@ -261,7 +264,10 @@ func (f *Font) Text(code int) (string, bool) {
 // and what that map says is the only honest answer for a code the document did
 // not name. Reading the program is another package's work, so a caller that
 // can do it hands the answer in here.
-func (f *Font) SetFallback(fn func(code int) (string, bool)) { f.fallback = fn }
+func (f *Font) SetFallback(fn func(code int) (string, bool)) {
+	f.fallback = fn
+	f.space.Store(nil) // a code it names may be the space
+}
 
 // namedByTheDocument reports whether a code's name can be believed as a
 // statement about which character it is.

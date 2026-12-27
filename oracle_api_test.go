@@ -111,6 +111,8 @@ func exerciseAPI(d *reader.Document, dict reader.Dict) {
 	for i := 0; i < 256; i++ {
 		all = append(all, byte(i), byte(255-i))
 	}
+	touch("Font.SpaceWidth")
+	_, _ = f.SpaceWidth()
 	touch("Font.Codes")
 	codes := f.Codes(all)
 	codes = append(codes, -1, 0, 255, 256, 65535, 65536, 1<<31-1, -1<<31)
